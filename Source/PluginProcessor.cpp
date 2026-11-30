@@ -56,8 +56,8 @@ OneShooterProcessor::OneShooterProcessor()
                           ParamIDs::clipOn, ParamIDs::clipHard, ParamIDs::clipDrive, ParamIDs::velocity,
                           ParamIDs::gain, ParamIDs::chromatic, ParamIDs::duckSync, ParamIDs::duckFade,
                           ParamIDs::duckCurve, ParamIDs::poly, ParamIDs::tone, ParamIDs::lowCut, ParamIDs::highCut,
-                          ParamIDs::clipAuto, ParamIDs::limiter };
-    for (int i = 0; i < 27; ++i)
+                          ParamIDs::clipAuto, ParamIDs::limiter, ParamIDs::keyLock };
+    for (int i = 0; i < 28; ++i)
     {
         p[i] = apvts.getRawParameterValue (ids[i]);
         jassert (p[i] != nullptr);
@@ -121,6 +121,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout OneShooterProcessor::createL
               [hz] (float v, int i) { return v >= 19999.0f ? String ("Off") : hz (v, i); });
     layout.add (std::make_unique<AudioParameterBool> (ParameterID { ParamIDs::clipAuto, 1 }, "Clip Auto Gain", true));
     layout.add (std::make_unique<AudioParameterBool> (ParameterID { ParamIDs::limiter, 1 },  "Limiter", true));
+    // v1.6: Key Lock
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { ParamIDs::keyLock, 1 }, "Key Lock",
+        StringArray { "Off", "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" }, 0));
     addFloat (ParamIDs::velocity,   "Velocity",    { 0.0f, 1.0f }, 0.5f, pct);
     addFloat (ParamIDs::gain,       "Gain",        { -36.0f, 12.0f, 0.1f }, 0.0f, db);
 
@@ -249,31 +252,20 @@ WaveformPeaks OneShooterProcessor::getPeaks() const
 
 int OneShooterProcessor::rootFromFileName (const juce::String& name)
 {
-    // Tokens wie "Dm", "G", "C#m", "Ebmaj", "F#min" (nicht das erste Wort, das ist meist der Pack-Name)
-    auto tokens = juce::StringArray::fromTokens (name, "_- .()[]", "");
-    tokens.removeEmptyStrings();
-    for (int i = tokens.size() - 1; i >= 1; --i)
-    {
-        const auto t = tokens[i];
-        if (t.length() >= 2 && t.length() <= 4 && t.containsAnyOf ("0123456789"))
-            if (const int withOct = PitchDetector::parseNoteName (t); withOct >= 0)   // z. B. "C3", "F#2"
-                return withOct;
-        const auto letter = juce::CharacterFunctions::toUpperCase (t[0]);
-        if (letter < 'A' || letter > 'G')
-            continue;
-        auto rest = t.substring (1);
-        int acc = 0;
-        if (rest.startsWith ("#") || rest.startsWith (juce::String::fromUTF8 ("\xe2\x99\xaf"))) { acc = 1; rest = rest.fromFirstOccurrenceOf (rest.substring (0, 1), false, false); }
-        else if (rest.startsWith ("b") && ! rest.startsWithIgnoreCase ("bass")) { acc = -1; rest = rest.substring (1); }
-        const auto r = rest.toLowerCase();
-        const bool isKey = r.isEmpty() || r == "m" || r == "min" || r == "minor" || r == "maj" || r == "major" || r == "dur" || r == "moll";
-        if (! isKey || (t[0] != letter && r.isEmpty()))   // einzelnes kleines "a" o.ae. ignorieren
-            continue;
-        static const int pcs[] = { 9, 11, 0, 2, 4, 5, 7 };   // A B C D E F G
-        const int pc = (pcs[letter - 'A'] + acc + 12) % 12;
-        return 60 + pc;   // Oktave 3 (C3 = 60)
-    }
-    return -1;
+    return SampleAnalysis::rootFromFileName (name);
+}
+
+float OneShooterProcessor::getKeyLockShift() const
+{
+    const int target = (int) std::round (param (pKeyLock));
+    const float root = effectiveRoot.load();
+    if (target <= 0 || root <= noPitch + 1.0f)
+        return 0.0f;
+    // Kleinste Verschiebung auf den Zielton (-6 .. +5 Halbtoene), Cents werden korrigiert
+    float d = (float) (target - 1) - std::fmod (std::fmod (root, 12.0f) + 12.0f, 12.0f);
+    while (d >= 6.0f)  d -= 12.0f;
+    while (d < -6.0f)  d += 12.0f;
+    return d;
 }
 
 void OneShooterProcessor::setRootOverride (int midiOrMode)
@@ -436,7 +428,7 @@ HitTimeline OneShooterProcessor::computeTimeline (double dtSec) const
 
     const double start = param (pStart) * (double) n;
     const double end   = juce::jmin ((double) n, start + param (pLength) * ((double) n - start));
-    const double transpose = param (pTranspose);
+    const double transpose = param (pTranspose) + (param (pChromatic) > 0.5f ? 0.0 : (double) getKeyLockShift());
     const double amt = param (pPitchAmt);
     const double pitchK = std::log ((double) envFloor) / juce::jmax (0.001, param (pPitchDecay) / 1000.0);
     const double att = param (pAttack) / 1000.0, hold = param (pHold) / 1000.0, dec = param (pDecay) / 1000.0;
@@ -519,7 +511,7 @@ void OneShooterProcessor::startVoice (int note, int midiVelocity, const SampleDa
         v.noteOffset = (float) note - (root > noPitch + 1.0f ? root : (float) rootNote);
     }
     else
-        v.noteOffset = 0.0f;
+        v.noteOffset = getKeyLockShift();   // Drum-Modus: Key Lock stimmt auf den Zielton (0 wenn aus)
 
     if (s != nullptr)
     {
@@ -760,6 +752,7 @@ void OneShooterProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     {
         if (auto pos = ph->getPosition())
         {
+            hostPlaying = pos->getIsPlaying();
             if (auto bpm = pos->getBpm())
             {
                 hostBpm = *bpm;
@@ -864,6 +857,7 @@ void OneShooterProcessor::getStateInformation (juce::MemoryBlock& destData)
     state.setProperty ("samplePath", path, nullptr);
     state.setProperty ("showLibrary", showLibrary, nullptr);
     state.setProperty ("rootOverride", rootOverride.load(), nullptr);
+    state.setProperty ("previewOnClick", previewOnClick, nullptr);
 
     if (auto xml = state.createXml())
         copyXmlToBinary (*xml, destData);
@@ -880,6 +874,7 @@ void OneShooterProcessor::setStateInformation (const void* data, int sizeInBytes
         const juce::String path = state.getProperty ("samplePath").toString();
         showLibrary = (bool) state.getProperty ("showLibrary", true);
         const int savedRoot = (int) state.getProperty ("rootOverride", rootAuto);
+        previewOnClick = (bool) state.getProperty ("previewOnClick", true);
         apvts.replaceState (state);
 
         if (path.isNotEmpty())

@@ -89,6 +89,19 @@ void OneShooterLookAndFeel::drawButtonBackground (juce::Graphics& g, juce::Butto
                                             bool highlighted, bool down)
 {
     auto r = b.getLocalBounds().toFloat().reduced (0.5f);
+    if ((bool) b.getProperties().getWithDefault ("chip", false))
+    {
+        const bool on = b.getToggleState();
+        g.setColour (on ? accent : (highlighted ? cardBorder : inset));
+        g.fillRoundedRectangle (r, r.getHeight() * 0.5f);
+        if (! on)
+        {
+            g.setColour (cardBorder.brighter (0.15f));
+            g.drawRoundedRectangle (r, r.getHeight() * 0.5f, 1.0f);
+        }
+        juce::ignoreUnused (down);
+        return;
+    }
     const bool primary = (bool) b.getProperties().getWithDefault ("primary", false);
     if (primary)
     {
@@ -190,14 +203,14 @@ void RootPill::paint (juce::Graphics& g)
 {
     auto r = getLocalBounds().toFloat();
     const bool hover = isMouseOver();
-    g.setColour (hover ? cardBorder : inset);
+    g.setColour (highlighted ? accent.withAlpha (0.16f) : (hover ? cardBorder : inset));
     g.fillRoundedRectangle (r, 6.0f);
-    g.setColour (cardBorder.brighter (hover ? 0.3f : 0.0f));
-    g.drawRoundedRectangle (r.reduced (0.5f), 6.0f, 1.0f);
+    g.setColour (highlighted ? accent : cardBorder.brighter (hover ? 0.3f : 0.0f));
+    g.drawRoundedRectangle (r.reduced (0.5f), 6.0f, highlighted ? 1.4f : 1.0f);
     auto t = getLocalBounds().reduced (10, 0);
-    g.setColour (textDim);
+    g.setColour (highlighted ? text : textDim);
     g.setFont (juce::FontOptions (10.0f, juce::Font::bold));
-    g.drawText ("ROOT", t.removeFromLeft (34), juce::Justification::centredLeft);
+    g.drawText (title, t.removeFromLeft (34), juce::Justification::centredLeft);
     g.setColour (noteText == "--" ? textDim : accent2);
     g.setFont (juce::FontOptions (14.0f, juce::Font::bold));
     g.drawText (noteText, t.removeFromLeft (40), juce::Justification::centredLeft);
@@ -440,6 +453,14 @@ OneShooterEditor::OneShooterEditor (OneShooterProcessor& p)
     rootPill.onClick = [this] { showRootMenu(); };
     rootPill.onDoubleClick = [this] { juce::PopupMenu::dismissAllActiveMenus(); showRootEditor(); };
     addAndMakeVisible (rootPill);
+
+    keyPill.title = "LOCK";
+    keyPill.setRepaintsOnMouseActivity (true);
+    keyPill.setTooltip ("Key Lock: tunes every pitched sample to one key, also in drum mode. "
+                        "Browse the library while your pattern plays and every sound stays in tune. "
+                        "Samples without a pitch (hats, claps) stay as they are.");
+    keyPill.onClick = [this] { showKeyLockMenu(); };
+    addAndMakeVisible (keyPill);
     addAndMakeVisible (limMeter);
     setupKnob (kDuckSync,   ParamIDs::duckSync,   "Length",    duck);
     setupKnob (kDuckFade,   ParamIDs::duckFade,   "Fade",      duck);
@@ -468,8 +489,8 @@ OneShooterEditor::OneShooterEditor (OneShooterProcessor& p)
 
     setResizable (true, true);
     library.setVisible (processor.showLibrary);
-    setResizeLimits (processor.showLibrary ? 1180 : 880, 660, 1900, 1100);
-    setSize (processor.showLibrary ? 1340 : 1036, 720);
+    setResizeLimits (processor.showLibrary ? 1240 : 936, 700, 1900, 1100);
+    setSize (processor.showLibrary ? 1400 : 1096, 740);
 
     updateTimelineIfNeeded (true);
     updateInfo();
@@ -576,8 +597,8 @@ void OneShooterEditor::setLibraryVisible (bool show)
     processor.showLibrary = show;
     library.setVisible (show);
     constexpr int libWidth = 290 + 14;
-    setResizeLimits (show ? 1180 : 880, 660, 1900, 1100);
-    setSize (juce::jlimit (show ? 1180 : 880, 1900, getWidth() + (show ? libWidth : -libWidth)), getHeight());
+    setResizeLimits (show ? 1240 : 936, 700, 1900, 1100);
+    setSize (juce::jlimit (show ? 1240 : 936, 1900, getWidth() + (show ? libWidth : -libWidth)), getHeight());
     resized();
     repaint();
 }
@@ -597,13 +618,16 @@ void OneShooterEditor::resized()
     auto header = r.removeFromTop (40);
     libraryButton.setBounds (header.removeFromLeft (36).reduced (0, 4));
     header.removeFromLeft (12);
-    logoArea = header.removeFromLeft (200);
-    header.removeFromLeft (12);
-    loadButton.setBounds (header.removeFromRight (130).reduced (0, 4));
-    header.removeFromRight (12);
-    tempoBounds = header.removeFromRight (168).reduced (0, 4);
-    header.removeFromRight (12);
-    rootBounds = header.removeFromRight (136).reduced (0, 4);
+    logoArea = header.removeFromLeft (190);
+    header.removeFromLeft (10);
+    loadButton.setBounds (header.removeFromRight (78).reduced (0, 4));
+    header.removeFromRight (10);
+    tempoBounds = header.removeFromRight (126).reduced (0, 4);
+    header.removeFromRight (10);
+    keyBounds = header.removeFromRight (112).reduced (0, 4);
+    keyPill.setBounds (keyBounds);
+    header.removeFromRight (8);
+    rootBounds = header.removeFromRight (132).reduced (0, 4);
     rootPill.setBounds (rootBounds);
     if (rootEditor != nullptr) rootEditor->setBounds (rootBounds);
     header.removeFromRight (12);
@@ -744,11 +768,12 @@ void OneShooterEditor::updateTimelineIfNeeded (bool force)
     const char* ids[] = { ParamIDs::start, ParamIDs::length, ParamIDs::transpose, ParamIDs::pitchAmt,
                           ParamIDs::pitchDecay, ParamIDs::attack, ParamIDs::hold, ParamIDs::decay,
                           ParamIDs::subVol, ParamIDs::subDecay, ParamIDs::duckSync, ParamIDs::duckFade,
-                          ParamIDs::duckCurve };
+                          ParamIDs::duckCurve, ParamIDs::keyLock, ParamIDs::chromatic };
     juce::int64 h = (juce::int64) (processor.getHostBpm() * 1000.0) * 31 + processor.getTimeSigNumerator();
     for (auto* id : ids)
         h = h * 1000003 + (juce::int64) (processor.apvts.getRawParameterValue (id)->load() * 100000.0f);
     h = h * 7 + processor.getPeaks().numSourceSamples;
+    h = h * 31 + (juce::int64) (processor.getEffectiveRoot() * 100.0f);
 
     if (! force && h == lastTimelineHash)
         return;
@@ -778,6 +803,27 @@ void OneShooterEditor::updateInfo()
         }
         else if (hasSample)                    mode = "no pitch";
         rootPill.set (note, mode);
+
+        // Key-Lock-Pill
+        const int lock = (int) std::round (processor.apvts.getRawParameterValue (ParamIDs::keyLock)->load());
+        const bool chrom = processor.apvts.getRawParameterValue (ParamIDs::chromatic)->load() > 0.5f;
+        static const char* pcs[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+        if (lock <= 0)        keyPill.set ("Off", {});
+        else
+        {
+            const float shift = processor.getKeyLockShift();
+            juce::String info;
+            if (chrom)                          info = "keys";
+            else if (root <= noPitch + 1.0f)    info = "--";
+            else if (std::abs (shift) < 0.05f)  info = "0 st";
+            else
+            {
+                const bool whole = std::abs (shift - std::round (shift)) < 0.05f;
+                info = (shift > 0 ? "+" : "") + (whole ? juce::String ((int) std::round (shift)) : juce::String (shift, 1)) + " st";
+            }
+            keyPill.set (pcs[lock - 1], info);
+        }
+        keyPill.setHighlighted (lock > 0);
     }
 
     const auto peaks = processor.getPeaks();
@@ -793,8 +839,9 @@ void OneShooterEditor::updateInfo()
     const int num = processor.getTimeSigNumerator();
     const int den = processor.getTimeSigDenominator();
     const juce::String tempo = processor.hasHostTempo()
-        ? juce::String (bpm, 2) + " BPM   " + juce::String (num) + "/" + juce::String (den)
-        : juce::String ("120 BPM (no host)");
+        ? (std::abs (bpm - std::round (bpm)) < 0.005 ? juce::String (juce::roundToInt (bpm)) : juce::String (bpm, 1))
+              + " BPM  " + juce::String (num) + "/" + juce::String (den)
+        : juce::String ("120 BPM");
 
     if (tempo != tempoText) { tempoText = tempo; repaint (tempoBounds); }
 
@@ -897,4 +944,39 @@ void OneShooterEditor::applyRootText()
     }
     rootEditor->setColour (juce::TextEditor::outlineColourId, accent2);
     rootEditor->setVisible (false);
+}
+
+void OneShooterEditor::showKeyLockMenu()
+{
+    const int lock = (int) std::round (processor.apvts.getRawParameterValue (ParamIDs::keyLock)->load());
+    juce::PopupMenu m;
+    m.addSectionHeader ("Key Lock: every pitched sample plays in this key");
+    m.addItem (1, "Off", true, lock == 0);
+    m.addSeparator();
+    static const char* pcs[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+    for (int i = 0; i < 12; ++i)
+        m.addItem (2 + i, pcs[i], true, lock == i + 1);
+    m.addSeparator();
+    m.addItem (20, "Use the root of this sample", processor.getEffectiveRoot() > noPitch + 1.0f);
+
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&keyPill),
+                     [safe = juce::Component::SafePointer<OneShooterEditor> (this)] (int res)
+                     {
+                         if (safe == nullptr || res == 0) return;
+                         auto* prm = safe->processor.apvts.getParameter (ParamIDs::keyLock);
+                         int idx = -1;
+                         if (res == 1)                  idx = 0;
+                         else if (res >= 2 && res < 14) idx = res - 1;
+                         else if (res == 20)
+                         {
+                             const float root = safe->processor.getEffectiveRoot();
+                             idx = 1 + ((int) std::round (root) % 12 + 12) % 12;
+                         }
+                         if (idx >= 0)
+                         {
+                             prm->beginChangeGesture();
+                             prm->setValueNotifyingHost (prm->convertTo0to1 ((float) idx));
+                             prm->endChangeGesture();
+                         }
+                     });
 }

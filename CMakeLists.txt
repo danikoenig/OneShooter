@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(OneShooter VERSION 1.5.5)
+project(OneShooter VERSION 1.6.0)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -51,7 +51,8 @@ target_sources(OneShooter PRIVATE
     Source/WaveformView.cpp
     Source/SampleLibrary.cpp
     Source/LibraryPanel.cpp
-    Source/PitchDetector.cpp)
+    Source/PitchDetector.cpp
+    Source/SampleAnalysis.cpp)
 
 target_compile_definitions(OneShooter PUBLIC
     JUCE_WEB_BROWSER=0

@@ -49,6 +49,9 @@ public:
         if (e.mouseWasClicked() && e.getNumberOfClicks() == 1 && onClick) onClick();
     }
     void mouseDoubleClick (const juce::MouseEvent&) override { if (onDoubleClick) onDoubleClick(); }
+    juce::String title { "ROOT" };
+    bool highlighted = false;     // Key Lock aktiv
+    void setHighlighted (bool h) { if (h != highlighted) { highlighted = h; repaint(); } }
 private:
     juce::String noteText, modeText;
 };
@@ -133,7 +136,8 @@ private:
     Knob kTone, kLowCut, kHighCut;
     juce::ToggleButton polyButton, clipAutoButton, limiterButton;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> polyAtt, clipAutoAtt, limiterAtt;
-    RootPill rootPill;
+    RootPill rootPill, keyPill;
+    void showKeyLockMenu();
     std::unique_ptr<juce::TextEditor> rootEditor;
     void showRootMenu();
     void showRootEditor();
@@ -148,7 +152,7 @@ private:
 
     std::unique_ptr<juce::FileChooser> chooser;
     juce::int64 lastTimelineHash = 0;
-    juce::Rectangle<int> tempoBounds, namePill, logoArea, rootBounds;
+    juce::Rectangle<int> tempoBounds, namePill, logoArea, rootBounds, keyBounds;
     juce::String tempoText;
     HitTimeline timeline;
 

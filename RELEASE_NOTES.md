@@ -1,5 +1,13 @@
 One Shooter for macOS (Apple Silicon), VST3, Audio Unit and CLAP. By Dani Koenig.
 
+### New in v1.6.0
+- **Automatic analysis**: every one-shot in the library gets a category (Kick, Snare, Clap, Hat, Perc, Bass, Tonal, Vox, FX) and a root note while scanning. The key in the file name is used first (e.g. `Chord_Hit_Dm`, `Kick_F`), otherwise the sound is analysed
+- **Category filter**: chips above the library, each row shows category and root
+- **Key Lock**: choose a key with the LOCK pill and every pitched sample plays in that key, also in drum mode. Swap samples during playback and they stay in key
+- **Preview switch**: while the DAW is playing, a click in the library only swaps the sample, so your pattern plays it in time
+- **Rescan**: rescans all folders (new files added, missing files removed). Right-click a folder to rescan or remove it
+- Folders you scanned with an older version are analysed automatically in the background on first start, nothing to delete
+
 ### New in v1.5.5
 - **Frame**: the window now has the same 4 px orange frame as Gain, Dub Delay and Remember, so all plugins share one look
 

@@ -53,8 +53,42 @@ LibraryPanel::LibraryPanel (OneShooterProcessor& p) : processor (p)
 
     addButton.onClick = [this] { chooseFolder(); };
     clearButton.onClick = [this] { processor.getLibrary().clear(); };
+    rescanButton.onClick = [this] { processor.getLibrary().rescanAll(); refreshStatus(); };
+    addButton.setTooltip ("Add a folder: all one-shots inside are indexed and analysed (root note, category)");
+    rescanButton.setTooltip ("Rescan all added folders: new samples are added, missing ones removed, everything analysed again");
+    clearButton.setTooltip ("Remove all folders from the library (your files stay where they are)");
     addAndMakeVisible (addButton);
+    addAndMakeVisible (rescanButton);
     addAndMakeVisible (clearButton);
+
+    previewButton.getProperties().set ("label", "PREVIEW");
+    previewButton.getProperties().set ("accent", accent.toString());
+    previewButton.setTooltip ("Preview: play a sample when you click it. While your DAW is playing, a click only swaps the sample, "
+                              "so your pattern plays it in time.");
+    previewButton.setToggleState (processor.previewOnClick, juce::dontSendNotification);
+    previewButton.onClick = [this] { processor.previewOnClick = previewButton.getToggleState(); };
+    addAndMakeVisible (previewButton);
+
+    // Kategorie-Filter
+    juce::StringArray chipNames { "All" };
+    chipNames.addArray (SampleAnalysis::categories());
+    for (auto& n : chipNames)
+    {
+        auto* b = chips.add (new juce::TextButton (n));
+        b->getProperties().set ("chip", true);
+        b->setColour (juce::TextButton::textColourOffId, textDim);
+        b->setColour (juce::TextButton::textColourOnId, bgBottom);
+        b->setClickingTogglesState (true);
+        b->setRadioGroupId (4711);
+        b->setToggleState (n == "All", juce::dontSendNotification);
+        b->onClick = [this, b, n]
+        {
+            if (! b->getToggleState()) return;
+            activeCategory = n == "All" ? juce::String() : n;
+            rebuild();
+        };
+        addAndMakeVisible (b);
+    }
 
     status.setFont (juce::FontOptions (11.0f));
     status.setColour (juce::Label::textColourId, textDim);
@@ -118,17 +152,41 @@ void LibraryPanel::resized()
     search.setBounds (r.removeFromTop (30));
     r.removeFromTop (8);
 
+    chipArea = r.removeFromTop (50);
+    {
+        auto ca = chipArea;
+        const int perRow = 5;
+        for (int row = 0; row < 2; ++row)
+        {
+            auto line = ca.removeFromTop (22);
+            const int w = line.getWidth() / perRow;
+            for (int i = 0; i < perRow; ++i)
+            {
+                const int idx = row * perRow + i;
+                if (idx < chips.size())
+                    chips[idx]->setBounds (line.removeFromLeft (w).reduced (2, 0));
+            }
+            ca.removeFromTop (6);
+        }
+    }
+    r.removeFromTop (6);
+
     auto crumb = r.removeFromTop (28);
     upButton.setBounds (crumb.removeFromLeft (28));
     crumb.removeFromLeft (6);
     crumbArea = crumb;
     r.removeFromTop (6);
 
-    auto bottom = r.removeFromBottom (54);
-    status.setBounds (bottom.removeFromBottom (20));
-    bottom.removeFromBottom (4);
-    addButton.setBounds (bottom.removeFromLeft (bottom.getWidth() / 2 - 4));
-    bottom.removeFromLeft (8);
+    auto bottom = r.removeFromBottom (58);
+    auto statusRow = bottom.removeFromBottom (24);
+    previewButton.setBounds (statusRow.removeFromRight (96).reduced (0, 1));
+    status.setBounds (statusRow);
+    bottom.removeFromBottom (6);
+    const int bw = (bottom.getWidth() - 12) / 3;
+    addButton.setBounds (bottom.removeFromLeft (bw));
+    bottom.removeFromLeft (6);
+    rescanButton.setBounds (bottom.removeFromLeft (bw));
+    bottom.removeFromLeft (6);
     clearButton.setBounds (bottom);
 
     r.removeFromBottom (6);
@@ -182,20 +240,40 @@ void LibraryPanel::paintListBoxItem (int row, juce::Graphics& g, int w, int h, b
     g.setFont (juce::FontOptions (13.0f, loaded ? juce::Font::bold : juce::Font::plain));
     if (search.getText().isNotEmpty())
     {
-        g.drawText (e.name, 12, 4, w - 76, h / 2 - 2, juce::Justification::bottomLeft, true);
+        g.drawText (e.name, 12, 4, w - 140, h / 2 - 2, juce::Justification::bottomLeft, true);
         g.setColour (textDim);
         g.setFont (juce::FontOptions (10.5f));
-        g.drawText (e.folder, 12, h / 2 + 3, w - 76, h / 2 - 5, juce::Justification::topLeft, true);
+        g.drawText (e.folder, 12, h / 2 + 3, w - 140, h / 2 - 5, juce::Justification::topLeft, true);
     }
     else
     {
-        g.drawText (e.name, 12, 0, w - 76, h, juce::Justification::centredLeft, true);
+        g.drawText (e.name, 12, 0, w - 140, h, juce::Justification::centredLeft, true);
     }
 
-    g.setColour (textDim);
+    // rechts: Grundton, Kategorie, Laenge
+    auto right = juce::Rectangle<int> (w - 128, 0, 120, h);
     g.setFont (juce::FontOptions (10.5f));
-    g.drawText (juce::String (juce::roundToInt (e.seconds * 1000.0)) + " ms", w - 66, 0, 58, h,
-                juce::Justification::centredRight);
+    g.setColour (textDim);
+    g.drawText (juce::String (juce::roundToInt (e.seconds * 1000.0)) + " ms", right.removeFromRight (46), juce::Justification::centredRight);
+    right.removeFromRight (6);
+    if (e.hasRoot())
+    {
+        g.setColour (accent2);
+        g.setFont (juce::FontOptions (11.5f, juce::Font::bold));
+        g.drawText (SampleAnalysis::pitchClassName (e.root), right.removeFromRight (24), juce::Justification::centred);
+    }
+    else
+        right.removeFromRight (24);
+    right.removeFromRight (4);
+    if (e.category.isNotEmpty())
+    {
+        auto tag = right.removeFromRight (40).withSizeKeepingCentre (40, 16).toFloat();
+        g.setColour (juce::Colours::white.withAlpha (0.06f));
+        g.fillRoundedRectangle (tag, 4.0f);
+        g.setColour (textDim);
+        g.setFont (juce::FontOptions (9.5f, juce::Font::bold));
+        g.drawText (e.category.toUpperCase(), tag, juce::Justification::centred);
+    }
 }
 
 //==============================================================================
@@ -213,7 +291,7 @@ void LibraryPanel::rebuild()
             bool ok = true;
             for (auto& t : terms)
                 if (t.isNotEmpty() && ! hay.contains (t)) { ok = false; break; }
-            if (ok)
+            if (ok && matchesCategory (e))
                 items.push_back ({ Item::sample, e.name, e.folder, 0, e });
         }
     }
@@ -224,7 +302,8 @@ void LibraryPanel::rebuild()
             // Oberste Ebene: nur die importierten Ordner
             std::map<juce::String, int> roots;
             for (auto& e : all)
-                roots[rootOf (e.folder)]++;
+                if (matchesCategory (e))
+                    roots[rootOf (e.folder)]++;
             std::vector<std::pair<juce::String, int>> folders (roots.begin(), roots.end());
             std::sort (folders.begin(), folders.end(), [] (const auto& x, const auto& y) { return x.first.compareNatural (y.first) < 0; });
             for (auto& f : folders)
@@ -235,7 +314,8 @@ void LibraryPanel::rebuild()
             // Im Ordner: alle Samples flach, Unterordner aufgeloest
             items.push_back ({ Item::up, "..", {}, 0, {} });
             for (auto& e : siblingsOf (currentPath))
-                items.push_back ({ Item::sample, e.name, e.folder, 0, e });
+                if (matchesCategory (e))
+                    items.push_back ({ Item::sample, e.name, e.folder, 0, e });
         }
     }
 
@@ -289,12 +369,17 @@ void LibraryPanel::selectedRowsChanged (int lastRowSelected)
         audition (lastRowSelected);
 }
 
-void LibraryPanel::listBoxItemClicked (int row, const juce::MouseEvent&)
+void LibraryPanel::listBoxItemClicked (int row, const juce::MouseEvent& e)
 {
     if (row < 0 || row >= (int) items.size())
         return;
     const auto type = items[(size_t) row].type;
     const auto path = items[(size_t) row].path;
+    if (e.mods.isPopupMenu())
+    {
+        if (type == Item::folder) showFolderMenu (path);
+        return;
+    }
     if (type == Item::up)            goUp();
     else if (type == Item::folder)   openFolder (path);
     else if (row == lastAuditioned)  audition (row);   // nochmal abspielen
@@ -320,7 +405,9 @@ bool LibraryPanel::loadAndPlay (const juce::File& file)
             return false;
         }
     }
-    processor.triggerPreview();
+    // Vorspielen nur wenn gewuenscht und die DAW steht. Laeuft eine Sequenz, spielt sie das neue Sample im Takt.
+    if (processor.previewOnClick && ! processor.isHostPlaying())
+        processor.triggerPreview();
     return true;
 }
 
@@ -430,10 +517,20 @@ void LibraryPanel::chooseFolder()
 void LibraryPanel::changeListenerCallback (juce::ChangeBroadcaster*)
 {
     auto entries = processor.getLibrary().getEntries();
-    if (entries.size() != all.size())
+    if (entries.size() != all.size() || activeCategory.isNotEmpty())
     {
         all = std::move (entries);
         rebuild();
+    }
+    else
+    {
+        // Gleiche Anzahl (z. B. Analyse fertig): Daten aktualisieren, Auswahl behalten
+        all = std::move (entries);
+        for (auto& it : items)
+            if (it.type == Item::sample)
+                for (auto& e : all)
+                    if (e.file == it.entry.file) { it.entry = e; break; }
+        list.repaint();
     }
     refreshStatus();
 }
@@ -441,11 +538,34 @@ void LibraryPanel::changeListenerCallback (juce::ChangeBroadcaster*)
 void LibraryPanel::refreshStatus()
 {
     auto& lib = processor.getLibrary();
-    if (lib.isScanning())
+    if (lib.isScanning() && lib.getCurrentFolderName().isNotEmpty())
         status.setText ("Scanning " + lib.getCurrentFolderName() + " ... " + juce::String (lib.getFilesChecked())
                             + " files, " + juce::String (lib.getOneShotsFound()) + " one-shots",
                         juce::dontSendNotification);
+    else if (lib.isScanning() || lib.getAnalysePending() > 0)
+        status.setText ("Analysing ... " + juce::String (lib.getAnalysePending()) + " left", juce::dontSendNotification);
     else
         status.setText (all.empty() ? juce::String ("No index yet") : juce::String ((int) all.size()) + " one-shots indexed",
                         juce::dontSendNotification);
+}
+
+bool LibraryPanel::matchesCategory (const SampleLibrary::Entry& e) const
+{
+    return activeCategory.isEmpty() || e.category == activeCategory;
+}
+
+void LibraryPanel::showFolderMenu (const juce::String& rootName)
+{
+    juce::PopupMenu m;
+    m.addSectionHeader (rootName);
+    m.addItem (1, "Rescan folder");
+    m.addItem (2, "Remove from library");
+    m.showMenuAsync (juce::PopupMenu::Options(),
+                     [safe = juce::Component::SafePointer<LibraryPanel> (this), rootName] (int res)
+                     {
+                         if (safe == nullptr) return;
+                         if (res == 1) safe->processor.getLibrary().rescanFolder (rootName);
+                         if (res == 2) safe->processor.getLibrary().removeFolder (rootName);
+                         safe->refreshStatus();
+                     });
 }

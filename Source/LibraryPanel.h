@@ -56,7 +56,13 @@ private:
 
     juce::TextEditor search;
     juce::ListBox list { "Library", this };
-    juce::TextButton addButton { "+ Folder" }, clearButton { "Clear" }, upButton { "<" };
+    juce::TextButton addButton { "+ Folder" }, rescanButton { "Rescan" }, clearButton { "Clear" }, upButton { "<" };
+    juce::ToggleButton previewButton;
+    juce::OwnedArray<juce::TextButton> chips;   // "All" + Kategorien
+    juce::String activeCategory;                // leer = alle
+    juce::Rectangle<int> chipArea;
+    bool matchesCategory (const SampleLibrary::Entry& e) const;
+    void showFolderMenu (const juce::String& rootName);
     juce::Label status;
     std::unique_ptr<juce::FileChooser> chooser;
     juce::Rectangle<int> crumbArea;

@@ -47,6 +47,8 @@ namespace ParamIDs
     inline constexpr const char* highCut    = "highCut";
     inline constexpr const char* clipAuto   = "clipAuto";   // Auto Gain des Clippers
     inline constexpr const char* limiter    = "limiter";    // Output-Limiter -1 dB
+    // v1.6
+    inline constexpr const char* keyLock    = "keyLock";    // 0 = aus, 1..12 = C..B
 }
 
 // Release-Wert ab dem der Release aus ist (One-Shot)
@@ -137,6 +139,11 @@ public:
     float  getClipReductionDb() const     { return clipReductionDb.load(); }
     float  getOutputPeak() const          { return outputPeak.load(); }
     float  getLimitReductionDb() const    { return limitReductionDb.load(); }
+    bool   isHostPlaying() const          { return hostPlaying.load(); }
+    // Vorhoeren beim Klick in der Library (wird im Projekt gespeichert). Laeuft die DAW, wird nie vorgespielt.
+    bool   previewOnClick = true;
+    // Key Lock: Halbtoene, um die das geladene Sample im Drum-Modus verschoben wird (0 wenn aus / kein Ton)
+    float  getKeyLockShift() const;
 
     // Root-Note (Tonerkennung / manuell)
     PitchResult getDetectedPitch() const  { const juce::ScopedLock sl (peaksLock); return detected; }
@@ -233,16 +240,17 @@ private:
     std::atomic<int>   rootOverride { rootAuto };
     std::atomic<float> effectiveRoot { noPitch };
     std::atomic<bool>  rootFromName { false };
+    std::atomic<bool>  hostPlaying { false };
     std::atomic<float>  outputPeak { 0.0f };
     std::atomic<bool>   previewRequested { false };
     juce::SharedResourcePointer<SampleLibrary> library;
     std::atomic<int>    loadedNumSamples { 0 };
     std::atomic<double> loadedSampleRate { 44100.0 };
 
-    std::atomic<float>* p[27] {};
+    std::atomic<float>* p[28] {};
     enum P { pStart, pLength, pTranspose, pPitchAmt, pPitchDecay, pAttack, pHold, pDecay, pRelease,
              pSubVol, pSubTune, pSubDecay, pClipOn, pClipHard, pClipDrive, pVelocity, pGain, pChromatic, pDuckSync, pDuckFade, pDuckCurve,
-             pPoly, pTone, pLowCut, pHighCut, pClipAuto, pLimiter };
+             pPoly, pTone, pLowCut, pHighCut, pClipAuto, pLimiter, pKeyLock };
     float param (P i) const { return p[i]->load(); }
     double duckLengthSeconds() const;   // 0 = aus
 

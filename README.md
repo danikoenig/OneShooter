@@ -13,7 +13,8 @@ by Dani Koenig
 - **Sample:** load by drag & drop or the Load button (WAV, AIFF, FLAC, MP3, OGG, M4A, CAF). Waveform with draggable start and end markers (double-click = whole sample).
 - **Note-value grid:** the waveform is labelled from the start marker in note values (1/16, 1/8, 3/16, 1/4 ...) at your DAW's tempo. Transpose and pitch envelope are taken into account.
 - **Length card:** shows the nearest note value, a one-bar 16th grid, beats and milliseconds.
-- **Root note:** detected automatically when you load a sample (falls back to the key in the file name, e.g. `Chord_Hit_Dm`). Click the ROOT pill in the header to choose it, double-click to type it (e.g. `F#2`).
+- **Root note:** read from the key in the file name first (e.g. `Chord_Hit_Dm`, `Kick_F`), otherwise detected from the sound. Click the ROOT pill in the header to choose it, double-click to type it (e.g. `F#2`).
+- **Key Lock:** choose a key with the LOCK pill and every pitched sample is tuned to it, also in drum mode. Swap samples while your track runs and they stay in key. Unpitched samples (hats, noise) are left alone.
 - **Chromatic mode** (keyboard button): the pitch follows the MIDI key, the root key plays the original pitch. Off: every key plays the sample at the same pitch (drum mode).
 - **Mono / Poly:** Mono = a new hit chokes the previous one (kicks, 808s). Poly = notes ring out together (chords).
 - **Pitch envelope:** amount (±48 semitones) and decay. Applies to the sample and the sub.
@@ -26,7 +27,11 @@ by Dani Koenig
 - **Library:**
   - Drop a folder onto the plugin to find all one-shots inside it, including subfolders.
   - Each imported folder shows all its samples as one flat list.
+  - **Analysis:** every one-shot gets a category (Kick, Snare, Clap, Hat, Perc, Bass, Tonal, Vox, FX) and a root note while scanning, from the file name first, then from the sound.
+  - Category filter chips; each row shows category and root.
   - Search across everything, audition by click or arrow keys, prev/next buttons in the header.
+  - **PREVIEW** switch: while your DAW is playing, a click only swaps the sample so your pattern plays it in time.
+  - **Rescan** button (new files added, missing ones removed, everything analysed again). Right-click a folder to rescan or remove it.
   - Show or hide the library with the button next to the logo.
   - Your files are never moved or copied. The index is stored in `~/Library/Application Support/One Shooter/library.json`.
 - All parameters can be automated. The sample path is saved with your project.

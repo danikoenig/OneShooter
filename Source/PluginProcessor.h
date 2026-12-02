@@ -81,6 +81,7 @@ struct WaveformPeaks
     int numSourceSamples = 0;
     double sampleRate = 44100.0;
     juce::String name;
+    std::shared_ptr<const std::vector<float>> mono;   // ganze Sample-Daten (Mono-Summe) fuer Zoom und Nulldurchgaenge
     bool isEmpty() const { return mins.empty(); }
 };
 

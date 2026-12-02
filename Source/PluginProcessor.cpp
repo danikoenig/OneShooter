@@ -200,6 +200,17 @@ bool OneShooterProcessor::loadSample (const juce::File& file)
         newPeaks.mins[(size_t) b] = mn;
         newPeaks.maxs[(size_t) b] = mx;
     }
+    {
+        auto mono = std::make_shared<std::vector<float>> ((size_t) numSamples, 0.0f);
+        const float g = 1.0f / (float) numChannels;
+        for (int ch = 0; ch < numChannels; ++ch)
+        {
+            auto* src = data->buffer.getReadPointer (ch);
+            for (int i = 0; i < numSamples; ++i)
+                (*mono)[(size_t) i] += src[i] * g;
+        }
+        newPeaks.mono = std::move (mono);
+    }
 
     // Grundton erkennen (fuer Chromatic), bevor das Sample live geht (nicht unter dem Audio-Lock)
     // Tonart im Dateinamen hat Vorrang (Packs beschriften sie bewusst; bei Kicks mit Pitch-Abfall

@@ -1,5 +1,9 @@
 One Shooter for macOS (Apple Silicon), VST3, Audio Unit and CLAP. By Dani Koenig.
 
+### New in v1.6.1
+- **Waveform zoom**: Option + mouse wheel (or pinch on the trackpad) zooms in around the mouse, down to single samples, so you see exactly where the first peak is. Scroll sideways to move, Option + double-click shows the whole sample again
+- **Zero-crossing snap**: the start marker snaps to the nearest zero crossing, so the sample starts without a click. Hold Cmd while dragging to place it freely
+
 ### New in v1.6.0
 - **Automatic analysis**: every one-shot in the library gets a category (Kick, Snare, Clap, Hat, Perc, Bass, Tonal, Vox, FX) and a root note while scanning. The key in the file name is used first (e.g. `Chord_Hit_Dm`, `Kick_F`), otherwise the sound is analysed
 - **Category filter**: chips above the library, each row shows category and root

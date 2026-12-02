@@ -10,7 +10,7 @@ by Dani Koenig
 
 ## Features
 
-- **Sample:** load by drag & drop or the Load button (WAV, AIFF, FLAC, MP3, OGG, M4A, CAF). Waveform with draggable start and end markers (double-click = whole sample).
+- **Sample:** load by drag & drop or the Load button (WAV, AIFF, FLAC, MP3, OGG, M4A, CAF). Waveform with draggable start and end markers (double-click = whole sample). **Option + mouse wheel** (or pinch) zooms in down to single samples, Option + double-click = whole sample. The start marker **snaps to zero crossings** (hold Cmd to place it freely).
 - **Note-value grid:** the waveform is labelled from the start marker in note values (1/16, 1/8, 3/16, 1/4 ...) at your DAW's tempo. Transpose and pitch envelope are taken into account.
 - **Length card:** shows the nearest note value, a one-bar 16th grid, beats and milliseconds.
 - **Root note:** read from the key in the file name first (e.g. `Chord_Hit_Dm`, `Kick_F`), otherwise detected from the sound. Click the ROOT pill in the header to choose it, double-click to type it (e.g. `F#2`).

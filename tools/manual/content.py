@@ -26,6 +26,8 @@ CONTENT = {
  "sections": [
   ("#ff7a2f", "SAMPLE AND ROOT", [
     ("Waveform", "Drag the start and end markers. Double-click resets to the whole sample."),
+    ("Zoom", "Option + mouse wheel (or pinch on the trackpad) zooms in around the mouse, down to single samples. Scroll sideways to move. Option + double-click shows the whole sample again."),
+    ("Zero crossing", "The start marker snaps to the nearest zero crossing, so the sample starts without a click. Hold Cmd while dragging to place it freely."),
     ("Note-value grid", "The waveform is labelled in note values (1/16, 1/8, 3/16, 1/4 ...) from the start marker at your DAW tempo. Transpose and pitch envelope are included."),
     ("Length card", "Shows the nearest note value, a one-bar 16th grid, beats and milliseconds."),
     ("ROOT", "Taken from the key in the file name first (for example Chord_Hit_Dm or Kick_F), otherwise detected from the sound. Click the ROOT pill to choose it, double-click to type it (F#2)."),
@@ -93,6 +95,8 @@ CONTENT = {
  "sections": [
   ("#ff7a2f", "SAMPLE UND ROOT", [
     ("Wellenform", "Start- und Endmarker ziehen. Doppelklick setzt auf das ganze Sample zurück."),
+    ("Zoom", "Option + Mausrad (oder Pinch auf dem Trackpad) zoomt um die Mausposition hinein, bis zu einzelnen Samples. Seitlich scrollen verschiebt. Option + Doppelklick zeigt wieder das ganze Sample."),
+    ("Nulldurchgang", "Der Startmarker rastet auf dem nächsten Nulldurchgang ein, so startet das Sample ohne Klick. Mit gedrückter Cmd-Taste frei setzen."),
     ("Notenwert-Raster", "Die Wellenform ist ab dem Startmarker in Notenwerten (1/16, 1/8, 3/16, 1/4 ...) im DAW-Tempo beschriftet. Transpose und Pitch-Hüllkurve sind eingerechnet."),
     ("Length-Karte", "Zeigt den nächsten Notenwert, ein 16tel-Raster für einen Takt, Beats und Millisekunden."),
     ("ROOT", "Zuerst aus der Tonart im Dateinamen gelesen (z.B. Chord_Hit_Dm oder Kick_F), sonst aus dem Klang erkannt. ROOT-Feld anklicken zum Wählen, doppelklicken zum Eintippen (F#2)."),

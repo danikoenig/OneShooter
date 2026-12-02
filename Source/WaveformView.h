@@ -21,6 +21,8 @@ public:
     void mouseDrag (const juce::MouseEvent&) override;
     void mouseUp (const juce::MouseEvent&) override;
     void mouseDoubleClick (const juce::MouseEvent&) override;
+    void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
+    void mouseMagnify (const juce::MouseEvent&, float scaleFactor) override;
 
 private:
     enum class Drag { none, start, end };
@@ -34,6 +36,10 @@ private:
     void setParam (const char* id, float value);
     void beginGesture();
     void endGesture();
+    void zoomAround (float x, double factor);
+    void clampView();
+    bool isZoomed() const { return viewSpan < 0.999; }
+    float snapToZeroCrossing (float frac) const;      // naechster Nulldurchgang (max. 10 ms entfernt)
 
     OneShooterProcessor& processor;
     WaveformPeaks peaks;
@@ -42,6 +48,10 @@ private:
     Drag dragging = Drag::none;
     bool dragHover = false;
     float lastPlayPos = -1.0f, lastStart = -1.0f, lastEnd = -1.0f;
+    // Sichtbereich in Bruchteilen des Samples (Zoom mit Option + Mausrad)
+    double viewStart = 0.0, viewSpan = 1.0;
+    double cacheStart = -1.0, cacheSpan = -1.0;
+    juce::String peaksId;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (WaveformView)
 };

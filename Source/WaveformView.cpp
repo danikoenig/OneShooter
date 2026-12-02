@@ -12,6 +12,14 @@ WaveformView::WaveformView (OneShooterProcessor& p) : processor (p)
 
 void WaveformView::setPeaks (WaveformPeaks newPeaks)
 {
+    // Neues Sample: Zoom zuruecksetzen
+    const auto id = newPeaks.name + ":" + juce::String (newPeaks.numSourceSamples);
+    if (id != peaksId)
+    {
+        peaksId = id;
+        viewStart = 0.0;
+        viewSpan = 1.0;
+    }
     peaks = std::move (newPeaks);
     waveCache = {};
     repaint();
@@ -43,13 +51,87 @@ juce::Rectangle<float> WaveformView::waveArea() const
 float WaveformView::xForFrac (float f) const
 {
     auto a = waveArea();
-    return a.getX() + a.getWidth() * juce::jlimit (0.0f, 1.0f, f);
+    return a.getX() + a.getWidth() * (float) ((juce::jlimit (0.0f, 1.0f, f) - viewStart) / viewSpan);
 }
 
 float WaveformView::fracForX (float x) const
 {
     auto a = waveArea();
-    return juce::jlimit (0.0f, 1.0f, (x - a.getX()) / juce::jmax (1.0f, a.getWidth()));
+    return juce::jlimit (0.0f, 1.0f, (float) (viewStart + (double) (x - a.getX()) / juce::jmax (1.0f, a.getWidth()) * viewSpan));
+}
+
+void WaveformView::clampView()
+{
+    const double minSpan = peaks.numSourceSamples > 0 ? juce::jmin (1.0, 48.0 / (double) peaks.numSourceSamples) : 1.0;
+    viewSpan = juce::jlimit (minSpan, 1.0, viewSpan);
+    viewStart = juce::jlimit (0.0, 1.0 - viewSpan, viewStart);
+}
+
+void WaveformView::zoomAround (float x, double factor)
+{
+    auto a = waveArea();
+    const double rel = juce::jlimit (0.0, 1.0, (double) (x - a.getX()) / juce::jmax (1.0f, a.getWidth()));
+    const double anchor = viewStart + rel * viewSpan;
+    viewSpan *= factor;
+    clampView();
+    viewStart = anchor - rel * viewSpan;
+    clampView();
+    repaint();
+}
+
+void WaveformView::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& d)
+{
+    if (peaks.isEmpty())
+        return;
+    if (e.mods.isAltDown())
+    {
+        // Option + Mausrad: zoomen um die Mausposition (macOS liefert Shift-Scroll teils als deltaX)
+        const float dy = std::abs (d.deltaY) >= std::abs (d.deltaX) ? d.deltaY : d.deltaX;
+        zoomAround ((float) e.x, std::exp (-(double) dy * 2.2));
+        return;
+    }
+    if (isZoomed() && (e.mods.isShiftDown() || std::abs (d.deltaX) > std::abs (d.deltaY)))
+    {
+        // Gezoomt: seitlich scrollen
+        const float dx = std::abs (d.deltaX) > std::abs (d.deltaY) ? d.deltaX : d.deltaY;
+        viewStart -= (double) dx * viewSpan * 0.6;
+        clampView();
+        repaint();
+        return;
+    }
+    Component::mouseWheelMove (e, d);
+}
+
+void WaveformView::mouseMagnify (const juce::MouseEvent& e, float scaleFactor)
+{
+    if (! peaks.isEmpty() && scaleFactor > 0.0f)
+        zoomAround ((float) e.x, 1.0 / (double) scaleFactor);
+}
+
+float WaveformView::snapToZeroCrossing (float frac) const
+{
+    if (peaks.mono == nullptr || peaks.mono->empty())
+        return frac;
+    const auto& m = *peaks.mono;
+    const int n = (int) m.size();
+    const int pos = juce::jlimit (0, n - 1, (int) std::llround ((double) frac * n));
+    const int range = juce::jmax (8, (int) (peaks.sampleRate * 0.010));
+
+    auto crossingAt = [&] (int i) -> int    // Index des Samples naeher an Null, oder -1
+    {
+        if (i <= 0 || i >= n) return -1;
+        const float p = m[(size_t) i - 1], c = m[(size_t) i];
+        if (c == 0.0f) return i;
+        if ((p < 0.0f) == (c < 0.0f)) return -1;
+        return std::abs (p) < std::abs (c) ? i - 1 : i;
+    };
+    if (pos == 0) return 0.0f;
+    for (int d = 0; d <= range; ++d)
+    {
+        if (int k = crossingAt (pos - d); k >= 0) return (float) ((double) k / n);
+        if (int k = crossingAt (pos + d + 1); k >= 0) return (float) ((double) k / n);
+    }
+    return frac;
 }
 
 WaveformView::Drag WaveformView::hitTestMarker (float x) const
@@ -106,6 +188,10 @@ void WaveformView::paint (juce::Graphics& g)
     const float xs = xForFrac (startFrac());
     const float xe = xForFrac (endFrac());
 
+    // Alles ausserhalb des Sichtbereichs abschneiden (beim Zoomen)
+    juce::Graphics::ScopedSaveState viewClip (g);
+    g.reduceClipRegion (juce::Rectangle<float> (a.getX() - 1.0f, 0.0f, a.getWidth() + 2.0f, bounds.getHeight()).toNearestInt());
+
     // ---- Raster in Notenwerten ab Start (inkl. Pitch-Envelope)
     const double bpm = juce::jmax (20.0, processor.getHostBpm());
     const double sixteenthSec = 60.0 / bpm / 4.0;
@@ -122,8 +208,11 @@ void WaveformView::paint (juce::Graphics& g)
             const double idx = k * sixteenthSec / timeline.dt;
             if (idx >= (double) timeline.sourcePos.size() - 1)
                 break;
-            xs16.push_back (xForFrac ((float) timeline.sourcePos[(size_t) idx]));
+            const float sp = (float) timeline.sourcePos[(size_t) idx];
+            xs16.push_back (sp > 1.0f ? 1.0e6f : xForFrac (sp));
         }
+        while (! xs16.empty() && xs16.back() > 1.0e5f)
+            xs16.pop_back();
 
         // Beschriftungs-Abstand: so fein wie Platz ist
         const float avg = xs16.size() >= 2 ? (xs16.back() - xForFrac (startFrac())) / (float) xs16.size() : 100.0f;
@@ -173,30 +262,80 @@ void WaveformView::paint (juce::Graphics& g)
     float maxAbs = 0.001f;
     for (int i = 0; i < bins; ++i)
         maxAbs = juce::jmax (maxAbs, std::abs (peaks.mins[(size_t) i]), std::abs (peaks.maxs[(size_t) i]));
+    // Gezoomt: Hoehe an den sichtbaren Ausschnitt anpassen (mind. 1/20 des Maximums, damit Rauschen nicht riesig wird)
+    if (isZoomed() && peaks.mono != nullptr && ! peaks.mono->empty())
+    {
+        const auto& m = *peaks.mono;
+        const int n = (int) m.size();
+        const int i0 = juce::jlimit (0, n - 1, (int) (viewStart * n));
+        const int i1 = juce::jlimit (i0 + 1, n, (int) ((viewStart + viewSpan) * n) + 1);
+        float vis = 0.0f;
+        for (int i = i0; i < i1; ++i)
+            vis = juce::jmax (vis, std::abs (m[(size_t) i]));
+        maxAbs = juce::jmax (maxAbs * 0.05f, vis * 1.1f);
+    }
     const float scale = (a.getHeight() * 0.5f - 4.0f) / maxAbs;
 
+    if (cacheStart != viewStart || cacheSpan != viewSpan)
+    {
+        waveCache = {};
+        cacheStart = viewStart;
+        cacheSpan = viewSpan;
+    }
     if (waveCache.isEmpty())
     {
-        juce::Path top, bottom;
+        juce::Path top;
         const int w = (int) a.getWidth();
-        top.startNewSubPath (a.getX(), mid);
-        std::vector<float> mins ((size_t) w);
-        for (int px = 0; px < w; ++px)
+        const bool raw = isZoomed() && peaks.mono != nullptr && ! peaks.mono->empty();
+        const int n = raw ? (int) peaks.mono->size() : 0;
+        const double s0 = viewStart * n, perPx = viewSpan * n / juce::jmax (1, w);
+
+        if (raw && perPx < 1.5)
         {
-            const int b0 = px * bins / w;
-            const int b1 = juce::jmax (b0 + 1, (px + 1) * bins / w);
-            float mn = 0.0f, mx = 0.0f;
-            for (int b = b0; b < juce::jmin (b1, bins); ++b)
+            // Sehr nah: einzelne Samples als Linie (dicker Strich), damit man Nulldurchgaenge sieht
+            const auto& m = *peaks.mono;
+            const int i0 = juce::jmax (0, (int) std::floor (s0) - 1);
+            const int i1 = juce::jmin (n - 1, (int) std::ceil (s0 + viewSpan * n) + 1);
+            juce::Path line;
+            for (int i = i0; i <= i1; ++i)
             {
-                mn = juce::jmin (mn, peaks.mins[(size_t) b]);
-                mx = juce::jmax (mx, peaks.maxs[(size_t) b]);
+                const float x = a.getX() + (float) (((double) i - s0) / perPx);
+                const float y = mid - m[(size_t) i] * scale;
+                if (i == i0) line.startNewSubPath (x, y); else line.lineTo (x, y);
             }
-            top.lineTo (a.getX() + (float) px, mid - mx * scale);
-            mins[(size_t) px] = mn;
+            juce::PathStrokeType (2.0f).createStrokedPath (top, line);
         }
-        for (int px = w - 1; px >= 0; --px)
-            top.lineTo (a.getX() + (float) px, mid - mins[(size_t) px] * scale);
-        top.closeSubPath();
+        else
+        {
+            top.startNewSubPath (a.getX(), mid);
+            std::vector<float> mins ((size_t) w);
+            for (int px = 0; px < w; ++px)
+            {
+                float mn = 0.0f, mx = 0.0f;
+                if (raw)
+                {
+                    const auto& m = *peaks.mono;
+                    const int a0 = juce::jlimit (0, n - 1, (int) (s0 + px * perPx));
+                    const int a1 = juce::jlimit (a0 + 1, n, (int) (s0 + (px + 1) * perPx) + 1);
+                    for (int i = a0; i < a1; ++i) { mn = juce::jmin (mn, m[(size_t) i]); mx = juce::jmax (mx, m[(size_t) i]); }
+                }
+                else
+                {
+                    const int b0 = px * bins / w;
+                    const int b1 = juce::jmax (b0 + 1, (px + 1) * bins / w);
+                    for (int b = b0; b < juce::jmin (b1, bins); ++b)
+                    {
+                        mn = juce::jmin (mn, peaks.mins[(size_t) b]);
+                        mx = juce::jmax (mx, peaks.maxs[(size_t) b]);
+                    }
+                }
+                top.lineTo (a.getX() + (float) px, mid - mx * scale);
+                mins[(size_t) px] = mn;
+            }
+            for (int px = w - 1; px >= 0; --px)
+                top.lineTo (a.getX() + (float) px, mid - mins[(size_t) px] * scale);
+            top.closeSubPath();
+        }
         waveCache = top;
     }
 
@@ -265,6 +404,26 @@ void WaveformView::paint (juce::Graphics& g)
     drawMarker (xs, true);
     drawMarker (xe, false);
 
+    // ---- Zoom-Anzeige
+    if (isZoomed())
+    {
+        const double ms = viewSpan * peaks.numSourceSamples / juce::jmax (1.0, peaks.sampleRate) * 1000.0;
+        const auto lbl = juce::String ("ZOOM  ") + (ms < 10.0 ? juce::String (ms, 2) : juce::String ((int) std::round (ms)))
+                       + " ms  " + juce::String::fromUTF8 ("\xc2\xb7") + "  Option + double-click = fit";
+        g.setFont (juce::FontOptions (10.0f, juce::Font::bold));
+        auto box = juce::Rectangle<float> (a.getRight() - 250.0f, a.getY() + 6.0f, 244.0f, 18.0f);
+        g.setColour (inset.withAlpha (0.85f));
+        g.fillRoundedRectangle (box, 5.0f);
+        g.setColour (accent2);
+        g.drawText (lbl, box, juce::Justification::centred);
+        // Uebersichtsbalken unten
+        auto ov = juce::Rectangle<float> (a.getX(), a.getBottom() + 2.0f, a.getWidth(), 3.0f);
+        g.setColour (juce::Colours::white.withAlpha (0.08f));
+        g.fillRect (ov);
+        g.setColour (accent.withAlpha (0.8f));
+        g.fillRect (ov.getX() + ov.getWidth() * (float) viewStart, ov.getY(), juce::jmax (3.0f, ov.getWidth() * (float) viewSpan), ov.getHeight());
+    }
+
     // ---- Playhead
     const float pp = processor.getPlayPosition();
     if (pp >= 0.0f)
@@ -301,7 +460,7 @@ void WaveformView::endGesture()
 
 void WaveformView::mouseDown (const juce::MouseEvent& e)
 {
-    if (peaks.isEmpty())
+    if (peaks.isEmpty() || e.mods.isAltDown())   // Option-Klick ist fuer Zoom reserviert
         return;
 
     dragging = hitTestMarker ((float) e.x);
@@ -324,14 +483,16 @@ void WaveformView::mouseDrag (const juce::MouseEvent& e)
 
     if (dragging == Drag::start)
     {
-        const float newStart = juce::jlimit (0.0f, end - 0.001f, f);
+        // Startpunkt rastet auf dem naechsten Nulldurchgang ein (Cmd gedrueckt = frei)
+        const float snapped = e.mods.isCommandDown() ? f : snapToZeroCrossing (f);
+        const float newStart = juce::jlimit (0.0f, end - 0.0000001f, snapped);
         setParam (ParamIDs::start, newStart);
         setParam (ParamIDs::length, juce::jlimit (0.001f, 1.0f, (end - newStart) / juce::jmax (0.0001f, 1.0f - newStart)));
     }
     else
     {
         const float s = startFrac();
-        const float newEnd = juce::jmax (f, s + 0.001f);
+        const float newEnd = juce::jmax (f, s + 0.0000001f);
         setParam (ParamIDs::length, juce::jlimit (0.001f, 1.0f, (newEnd - s) / juce::jmax (0.0001f, 1.0f - s)));
     }
     repaint();
@@ -343,8 +504,16 @@ void WaveformView::mouseUp (const juce::MouseEvent&)
     dragging = Drag::none;
 }
 
-void WaveformView::mouseDoubleClick (const juce::MouseEvent&)
+void WaveformView::mouseDoubleClick (const juce::MouseEvent& e)
 {
+    if (e.mods.isAltDown())
+    {
+        // Option + Doppelklick: ganzes Sample zeigen
+        viewStart = 0.0;
+        viewSpan = 1.0;
+        repaint();
+        return;
+    }
     setParam (ParamIDs::start, 0.0f);
     setParam (ParamIDs::length, 1.0f);
     repaint();

@@ -47,7 +47,7 @@ Get the latest version from the [Releases page](https://github.com/danikoenig/On
 
 Step-by-step guide (English and German): [INSTALL.txt](INSTALL.txt)
 
-**Installer:** double-click `OneShooter-Installer.pkg`. Because the plugin is not notarized by Apple, macOS blocks it the first time: open **System Settings → Privacy & Security**, click **Open Anyway**, then run the installer. It installs the VST3 to `/Library/Audio/Plug-Ins/VST3` the Audio Unit to `/Library/Audio/Plug-Ins/Components` and CLAP to `/Library/Audio/Plug-Ins/CLAP`.
+**Installer:** double-click `OneShooter-Installer.pkg`. The installer is signed and notarized by Apple, so it opens without a warning. It installs the VST3 to `/Library/Audio/Plug-Ins/VST3` the Audio Unit to `/Library/Audio/Plug-Ins/Components` and CLAP to `/Library/Audio/Plug-Ins/CLAP`.
 
 **Manual (Terminal):** unzip in your Downloads folder, then:
 
